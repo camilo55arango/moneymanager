@@ -5,7 +5,7 @@ import { daysBetween, todayString } from './dates';
 
 // Día del mes en que cierra el extracto de la tarjeta y día en que se paga
 export const CREDIT_CARD_CUTOFF_DAY = 19;
-export const CREDIT_CARD_PAYMENT_DAY = 9;
+export const CREDIT_CARD_PAYMENT_DAY = 8;
 
 export interface CreditCardCycle {
   cutoffDate: string; // YYYY-MM-DD
@@ -17,7 +17,7 @@ const toDateString = (date: Date): string =>
 
 // Un gasto hecho hasta el día de corte entra en el extracto de ese mes; uno posterior,
 // en el del mes siguiente. El extracto se paga el día de pago del mes siguiente al corte.
-// Ej: 5 oct -> corte 19 oct, pago 9 nov. 25 oct -> corte 19 nov, pago 9 dic.
+// Ej: 5 oct -> corte 19 oct, pago 8 nov. 25 oct -> corte 19 nov, pago 8 dic.
 export const getCreditCardCycle = (date: string): CreditCardCycle => {
   const [year, month, day] = date.split('-').map(Number);
   const cutoffMonth = month - 1 + (day > CREDIT_CARD_CUTOFF_DAY ? 1 : 0);
