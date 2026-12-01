@@ -7,6 +7,7 @@ import { formatCurrency, formatInputNumber, parseFormattedNumber, roundCents } f
 import { getCategoryMeta } from '../utils/categories';
 import { countOverdue, daysBetween, formatShortDate, todayString } from '../utils/dates';
 import {
+  CREDIT_CARD_PAYMENT_DAY,
   getCreditCardCycle,
   getCardCharges,
   getMinimumPaymentsByMonth,
@@ -58,6 +59,7 @@ interface GroupedPending {
   totalWalletExpense: number;
   totalCardExpense: number;
   cardMinimumPayment: number; // pago mínimo de la tarjeta que vence el día de pago de este mes
+  cardPaymentDate: string | null; // día de pago de ese mínimo, para mostrarlo como un pendiente más
 }
 
 export const PendientesView: React.FC = () => {
@@ -68,6 +70,7 @@ export const PendientesView: React.FC = () => {
     deletePendingItem,
     setEditingPendingItem,
     setCurrentView,
+    setIsPayCreditModalOpen,
   } = useApp();
 
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -98,6 +101,7 @@ export const PendientesView: React.FC = () => {
       totalWalletExpense: 0,
       totalCardExpense: 0,
       cardMinimumPayment: 0,
+      cardPaymentDate: null,
     });
 
   // Grupo de un mes a partir de su clave YYYY-MM
@@ -133,7 +137,9 @@ export const PendientesView: React.FC = () => {
       if (monthKey < currentMonthKey) return;
       const remaining = roundCents(amount - getStatementPayments(transactions, monthKey));
       if (remaining <= 0) return;
-      getMonthGroup(monthKey).cardMinimumPayment += remaining;
+      const group = getMonthGroup(monthKey);
+      group.cardMinimumPayment += remaining;
+      group.cardPaymentDate = `${monthKey}-${String(CREDIT_CARD_PAYMENT_DAY).padStart(2, '0')}`;
     }
   );
 
@@ -170,6 +176,7 @@ export const PendientesView: React.FC = () => {
         totalWalletExpense: 0,
         totalCardExpense: 0,
         cardMinimumPayment: 0,
+        cardPaymentDate: null,
       }
     );
   });
@@ -315,6 +322,59 @@ export const PendientesView: React.FC = () => {
     );
   };
 
+  // Pago mínimo de la tarjeta del mes como un pendiente más; se paga desde la billetera con el abono a la tarjeta
+  const renderCardMinimum = (group: GroupedPending) => {
+    const dueDate = group.cardPaymentDate!;
+    const due = getDueInfo(daysBetween(today, dueDate), dueDate);
+
+    return (
+      <li key="card-minimum">
+        <div className="flex items-center gap-3 px-3 py-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted">
+            <CreditCard size={16} strokeWidth={1.75} />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm text-fg">Pago mínimo tarjeta</p>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-subtle">
+              <span className={due.tone}>{due.label}</span>
+              <button
+                type="button"
+                onClick={() => setCurrentView('tarjeta')}
+                className="text-accent cursor-pointer"
+              >
+                Ver extracto
+              </button>
+            </p>
+          </div>
+
+          <p className="shrink-0 font-mono text-sm text-fg">{formatCurrency(group.cardMinimumPayment)}</p>
+
+          <button
+            type="button"
+            onClick={() => setIsPayCreditModalOpen(true)}
+            aria-label="Pagar el mínimo de la tarjeta"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line text-fg-muted transition-colors hover:border-positive hover:bg-positive/10 hover:text-positive cursor-pointer"
+          >
+            <Check size={16} strokeWidth={2} />
+          </button>
+        </div>
+      </li>
+    );
+  };
+
+  // Pendientes del grupo en orden de fecha, con el mínimo de la tarjeta en su día de pago
+  const renderGroupItems = (group: GroupedPending) => {
+    if (!group.cardPaymentDate) return group.items.map(renderItem);
+    const splitAt = group.items.findIndex((item) => (item.dueDate ?? '') > group.cardPaymentDate!);
+    const cut = splitAt === -1 ? group.items.length : splitAt;
+    return [
+      ...group.items.slice(0, cut).map(renderItem),
+      renderCardMinimum(group),
+      ...group.items.slice(cut).map(renderItem),
+    ];
+  };
+
   return (
     <main className="mx-auto max-w-2xl space-y-6 px-4 pt-4 pb-36 md:px-8 md:pt-6 xl:max-w-[1320px]">
       <p className={`text-sm ${overdueCount > 0 ? 'text-negative' : 'text-fg-muted'}`}>
@@ -328,7 +388,7 @@ export const PendientesView: React.FC = () => {
       {/* Desde xl la lista va a la izquierda y el resumen del mes queda fijo a la derecha */}
       <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start xl:gap-6">
         <div className="space-y-6">
-          {pendingItems.length === 0 ? (
+          {groupsList.length === 0 ? (
             <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
               <CalendarClock size={22} strokeWidth={1.75} className="text-fg-subtle" />
               <p className="text-sm text-fg">No hay pendientes programados</p>
@@ -364,7 +424,7 @@ export const PendientesView: React.FC = () => {
                         isOverdueGroup ? 'rounded-full bg-negative px-2 py-0.5 font-medium text-on-negative' : 'text-fg-subtle'
                       }`}
                     >
-                      {group.items.length}
+                      {group.items.length + (group.cardPaymentDate ? 1 : 0)}
                     </span>
                     <span
                       className={`ml-auto font-mono text-sm ${
@@ -402,7 +462,7 @@ export const PendientesView: React.FC = () => {
                           )}
                         </div>
                       )}
-                      <ul className="divide-y divide-line">{group.items.map(renderItem)}</ul>
+                      <ul className="divide-y divide-line">{renderGroupItems(group)}</ul>
                     </div>
                   )}
                 </section>
